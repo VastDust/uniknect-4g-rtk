@@ -1,0 +1,174 @@
+# 基于 4G/NTRIP 的车载 RTK 高精度定位系统
+
+用 **Quectel UniKnect Gen1 Pro（NUCLEO-F413ZH + QADP-EC200U）** 提供 4G 链路，
+配合 **LC29HDA** 接收机与 **NTRIP CORS** 差分服务，实现厘米级 RTK 定位，并支持断线自动重连。
+
+```
+LC29HDA ──串口(115200)──> 工控机 ──NTRIP/TCP──> CORS Caster
+    ^                        │                        │
+    └────── RTCM 差分数据 <───┴────── 4G (EC200U) <───┘
+```
+
+## 版本
+
+- v0.9.0（2026-12-07）：4G 链路、NTRIP 拉流、GGA 上报、断线重连已验证；待完成差分注入闭环（fix=4）
+
+## 硬件
+
+| 部件 | 说明 |
+|---|---|
+| UniKnect Gen1 Pro | NUCLEO-F413ZH + QADP-EC200U 扩展板 |
+| EC200U | 4G Cat.1 模组，ECM 模式提供 USB 网卡 |
+| LC29HDA | 双频 RTK 接收机，UART 115200 8N1，3.3V TTL |
+| GNSS 天线 | 接 LC29HDA，室外开阔处使用 |
+| 4G 天线 | 接 QADP 的 J101 |
+| 电源 | J201 接 5V/2A，S201 拨到 DC/USB 侧 |
+| USB-TTL | 3.3V 电平（CH340/CP2102），连接 LC29HDA 与工控机 |
+
+### 接线
+
+**EC200U（4G）**
+
+```
+J101        ← 4G 天线（先接天线再上电）
+S501        → eSIM 或 Nano SIM
+J201        ← 5V/2A
+S201        → DC/USB 侧
+J403/J401   → 工控机 USB（Type-C 数据线）
+```
+
+**LC29HDA（USB-TTL 方式）**
+
+```
+USB-TTL TXD → LC29HDA RXD
+USB-TTL RXD → LC29HDA TXD（板上 UART 焊盘引出）
+USB-TTL GND → LC29HDA GND
+LC29HDA 电源 → 单独 5V（VIN），与 USB-TTL 共地
+```
+
+> 切勿把 5V 接到 3.3V 的 UART 信号线上。
+
+## 依赖
+
+- Linux 工控机（实测 Ubuntu 24.04.5 LTS，内核 7.0.0-44-generic；20.04+ 理论兼容）
+- Python 3（实测 Python 3.12）
+- `pyserial`（见 requirements.txt）
+- EC200U 的 ECM 驱动（内核自带 `cdc_ether`）
+
+```bash
+python3 -m pip install -r requirements.txt
+```
+
+## 配置
+
+复制示例并填入自己的账号：
+
+```bash
+cp config.example.json config.json
+```
+
+| 字段 | 含义 |
+|---|---|
+| `host` / `port` | CORS 服务地址与端口（8001 ITRF2008 / 8002 WGS84 / 8003 CGCS2000）|
+| `mount` | 挂载点，需与套餐匹配 |
+| `user` / `pass` | NTRIP 账号 |
+| `serial` | LC29HDA 串口设备，如 `/dev/ttyUSB0` |
+| `baud` | 115200 |
+| `gga_interval` | GGA 上报周期（秒），VRS 必须上报 |
+| `tls` | 是否走 SSL（明文 2101/8002 时为 false）|
+
+## 运行
+
+### 1. 启动 4G 数据链路
+
+```bash
+# 1) 确认模组被识别
+ls /dev/ttyUSB*
+ip -br link
+
+# 2) 给 AT 串口权限（换用户/重插后需重复）
+sudo chmod a+rw /dev/ttyUSB*
+
+# 3) 配置 APN 并拨号
+python3 tools/ec200u_setup.py --port /dev/ttyUSB1 setup --apn CMNET
+
+# 4) 启用 ECM 网卡并获取地址
+sudo ip link set <ECM网卡> up
+sudo dhclient <ECM网卡>
+
+# 5) 把 4G 设为默认路由
+sudo ip route replace default via <网关> dev <ECM网卡> metric 100
+
+# 6) 验证
+curl -s https://ifconfig.me     # 应返回运营商公网 IP
+```
+
+### 2. 启动 NTRIP 客户端
+
+```bash
+python3 src/ntrip_client.py          # 持续运行，Ctrl-C 停止
+python3 src/ntrip_client.py 600      # 运行 600 秒
+```
+
+日志：`logs/ntrip_client.log`
+证据 CSV：`logs/rtk_evidence.csv`（时间、fix、卫星数、HDOP、RTCM 字节）
+
+### 3. 查看可用挂载点
+
+```bash
+python3 tools/list_mounts.py
+```
+
+## 测试步骤（对应合同验收项）
+
+| ID | 操作 | 通过标准 |
+|---|---|---|
+| AC-02 | `AT+CPIN?` | `READY` |
+| AC-03 | `AT+CSQ` / `AT+CGREG?` / `AT+CGPADDR` | CSQ≥15，CGREG 1/5，有 IP |
+| AC-04 | `curl --interface <4G网卡> https://ifconfig.me` | 60 秒内返回运营商 IP |
+| AC-05 | 启动客户端 | 日志出现 `caster: ICY 200 OK` |
+| AC-06 | 持续 30 分钟 | RTCM 字节持续增长，中断≤5 秒 |
+| AC-07 | 室外读 NMEA | `fix=1`，卫星≥8，HDOP<2 |
+| AC-08 | 差分注入后静置 | `fix=4`，卫星≥20，龄期<2 秒 |
+| AC-09 | 断电重启 5 次 | 每次自动连上 |
+| AC-10 | 断 4G 30 秒 | 60 秒内重连，120 秒内恢复 fix=4 |
+
+## 目录结构
+
+```
+uniknect-rtk/
+├── README.md
+├── requirements.txt
+├── config.example.json
+├── src/
+│   └── ntrip_client.py      # NTRIP 客户端：拉 RTCM、转发串口、上报 GGA、断线重连
+├── tools/
+│   ├── list_mounts.py       # 列出账号可用挂载点
+│   └── ec200u_setup.py      # EC200U AT 配置与拨号
+├── firmware/
+│   ├── rtk_main.py          # 备选路线：MicroPython 板端实现
+│   └── gnss_nmea.py         # 备选路线：UART7 读 NMEA
+├── docs/
+│   ├── 项目文档.md
+│   └── 接线与运行说明.md
+├── evidence/
+│   └── 实测记录.md
+└── logs/                    # 运行日志与证据 CSV（不入库）
+```
+
+## 已知问题
+
+1. **部分 LC29HDA 转接板的 USB 转 UART 为单向**：模组 → USB 可读 NMEA，但 USB → 模组 不通，导致 RTCM 与配置指令无法下发。解决方式是使用外置 3.3V USB-TTL 直接连模组 UART。
+2. **TLS 端口**：若 CORS 要求 SSL，把 `tls` 设为 `true`，端口通常是 443。
+3. **坐标框架**：端口 8002 为 WGS84，8003 为 CGCS2000，选错会出现固定解但坐标偏移。
+4. 需要 root 权限启用网卡与修改默认路由；建议写 udev 规则或 sudoers 免密。
+
+## 许可
+
+代码以 [MIT License](LICENSE) 开源，Copyright (c) 2026 VastDust。
+
+第三方服务（CORS 账号）请遵守各自服务条款；`config.json` 中的真实账号不会入库。
+
+## 仓库
+
+<https://github.com/VastDust/uniknect-4g-rtk>

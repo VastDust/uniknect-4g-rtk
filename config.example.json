@@ -1,0 +1,11 @@
+{
+  "host": "ntrip.example.com",
+  "port": 8002,
+  "mount": "RTCM33GRCEJpro",
+  "user": "YOUR_ACCOUNT",
+  "pass": "YOUR_PASSWORD",
+  "serial": "/dev/ttyUSB0",
+  "baud": 115200,
+  "gga_interval": 5.0,
+  "tls": false
+}

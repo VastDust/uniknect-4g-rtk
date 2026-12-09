@@ -1,0 +1,8 @@
+config.json
+logs/*.log
+!logs/sample_ntrip.log
+logs/*.csv
+!logs/sample_rtk_evidence.csv
+__pycache__/
+*.pyc
+.DS_Store
