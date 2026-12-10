@@ -11,7 +11,10 @@ LC29HDA ──串口(115200)──> 工控机 ──NTRIP/TCP──> CORS Caster
 
 ## 版本
 
-- v0.9.0（2026-12-07）：4G 链路、NTRIP 拉流、GGA 上报、断线重连已验证；待完成差分注入闭环（fix=4）
+- v0.9.5（2026-12-10）：差分注入闭环打通，`fix=4` 连续 225 秒，卫星 28~29，龄期 1.0 s，RTCM 274215 字节；30 分钟长稳与断网恢复待测
+- v0.9.0（2026-12-07）：4G 链路、NTRIP 拉流、GGA 上报、断线重连已验证
+
+固定解原始记录见 [`evidence/20261210_RTK固定解达成.md`](evidence/20261210_RTK固定解达成.md)。
 
 ## 硬件
 
@@ -23,7 +26,7 @@ LC29HDA ──串口(115200)──> 工控机 ──NTRIP/TCP──> CORS Caster
 | GNSS 天线 | 接 LC29HDA，室外开阔处使用 |
 | 4G 天线 | 接 QADP 的 J101 |
 | 电源 | J201 接 5V/2A，S201 拨到 DC/USB 侧 |
-| USB-TTL | 3.3V 电平（CH340/CP2102），连接 LC29HDA 与工控机 |
+| USB 转串口 | LC29HDA 板载 CH340，`/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0`；旧转接板单向，已更换新板恢复双工，外置 3.3V USB-TTL 为备用方案 |
 
 ### 接线
 
@@ -37,16 +40,14 @@ S201        → DC/USB 侧
 J403/J401   → 工控机 USB（Type-C 数据线）
 ```
 
-**LC29HDA（USB-TTL 方式）**
+**LC29HDA（USB 直连）**
 
 ```
-USB-TTL TXD → LC29HDA RXD
-USB-TTL RXD → LC29HDA TXD（板上 UART 焊盘引出）
-USB-TTL GND → LC29HDA GND
-LC29HDA 电源 → 单独 5V（VIN），与 USB-TTL 共地
+LC29HDA USB(CH340) → 工控机 /dev/serial/by-id/usb-1a86_USB_Serial-if00-port0
+115200 8N1，NMEA 上行、RTCM 下行
 ```
 
-> 切勿把 5V 接到 3.3V 的 UART 信号线上。
+> 2026-12-07 曾遇到旧转接板 USB→模组方向不通（`$PQTMVERNO` 零应答）；更换新转接板后同一指令立即返回版本号，双工恢复。若再遇到单向板，可改用外置 3.3V USB-TTL 直连模组 UART（TX/RX/GND，VCC 不接）。切勿把 5V 接到 3.3V 信号线。
 
 ## 依赖
 
@@ -96,11 +97,13 @@ python3 tools/ec200u_setup.py --port /dev/ttyUSB1 setup --apn CMNET
 sudo ip link set <ECM网卡> up
 sudo dhclient <ECM网卡>
 
-# 5) 把 4G 设为默认路由
-sudo ip route replace default via <网关> dev <ECM网卡> metric 100
+# 5) 只让 CORS 走 4G，避免影响本机其他网络
+CORS_IP=103.143.19.54
+sudo ip route replace $CORS_IP/32 via <网关> dev <ECM网卡>
 
-# 6) 验证
-curl -s https://ifconfig.me     # 应返回运营商公网 IP
+# 6) 验证路由与连通
+ip route get $CORS_IP
+curl --interface <ECM网卡> -s https://ifconfig.me
 ```
 
 ### 2. 启动 NTRIP 客户端
@@ -129,7 +132,7 @@ python3 tools/list_mounts.py
 | AC-05 | 启动客户端 | 日志出现 `caster: ICY 200 OK` |
 | AC-06 | 持续 30 分钟 | RTCM 字节持续增长，中断≤5 秒 |
 | AC-07 | 室外读 NMEA | `fix=1`，卫星≥8，HDOP<2 |
-| AC-08 | 差分注入后静置 | `fix=4`，卫星≥20，龄期<2 秒 |
+| AC-08 | 差分注入后静置 | `fix=4`，卫星≥20，龄期<2 秒（2026-12-10 已实测：225 秒、28~29 星、1.0 秒） |
 | AC-09 | 断电重启 5 次 | 每次自动连上 |
 | AC-10 | 断 4G 30 秒 | 60 秒内重连，120 秒内恢复 fix=4 |
 
@@ -158,7 +161,7 @@ uniknect-rtk/
 
 ## 已知问题
 
-1. **部分 LC29HDA 转接板的 USB 转 UART 为单向**：模组 → USB 可读 NMEA，但 USB → 模组 不通，导致 RTCM 与配置指令无法下发。解决方式是使用外置 3.3V USB-TTL 直接连模组 UART。
+1. **部分 LC29HDA 旧转接板的 USB 转 UART 为单向**：模组 → USB 可读 NMEA，但 USB → 模组 不通。2026-12-10 更换新转接板后已恢复双工（`$PQTMVERNO` 正常返回版本号）；若遇到同类单向板，改用外置 3.3V USB-TTL 直连模组 UART。
 2. **TLS 端口**：若 CORS 要求 SSL，把 `tls` 设为 `true`，端口通常是 443。
 3. **坐标框架**：端口 8002 为 WGS84，8003 为 CGCS2000，选错会出现固定解但坐标偏移。
 4. 需要 root 权限启用网卡与修改默认路由；建议写 udev 规则或 sudoers 免密。

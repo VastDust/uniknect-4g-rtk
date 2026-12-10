@@ -1,4 +1,5 @@
 config.json
+config.json.bak*
 logs/*.log
 !logs/sample_ntrip.log
 logs/*.csv
