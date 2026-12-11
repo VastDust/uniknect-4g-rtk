@@ -117,7 +117,10 @@ class NtripClient(object):
             return
         self.rx_rtcm += len(data)
         try:
-            self.ser.write(data)
+            # CH340 连续大块写入会触发读返回 0，分块加小延时保持稳定
+            for _i in range(0, len(data), 64):
+                self.ser.write(data[_i:_i+64])
+                time.sleep(0.002)
         except Exception as e:
             log("serial write fail: %s" % e)
 
@@ -174,9 +177,13 @@ class NtripClient(object):
         except Exception as e:
             log("GGA send fail: %s" % e)
 
-    def run(self, duration=None):
-        self.ser = serial.Serial(self.cfg["serial"], self.cfg["baud"], timeout=0.2)
+    def open_serial(self):
+        self.ser = serial.Serial(
+            self.cfg["serial"], self.cfg["baud"], timeout=0.2, write_timeout=2)
         log("serial open %s @ %d" % (self.cfg["serial"], self.cfg["baud"]))
+
+    def run(self, duration=None):
+        self.open_serial()
         t_start = time.time()
         last_status = 0.0
         try:
@@ -193,13 +200,29 @@ class NtripClient(object):
                         continue
                 try:
                     data = self.ser.read(256)
-                    if data:
-                        for line in data.split(b"\n"):
-                            line = line.strip()
-                            if line.endswith(b"GGA") or b"GGA," in line:
-                                if line.startswith(b"$"):
-                                    self.feed_gga(line + b"\r\n")
-                    self.maybe_send_gga()
+                except (serial.SerialException, OSError) as e:
+                    # 串口掉线：只重开串口，不动网络连接
+                    log("serial error: %s, reopen in 1s" % e)
+                    try:
+                        self.ser.close()
+                    except Exception:
+                        pass
+                    self.last_gga = None
+                    time.sleep(1)
+                    try:
+                        self.open_serial()
+                    except Exception as e2:
+                        log("serial reopen fail: %s, retry in 3s" % e2)
+                        time.sleep(3)
+                    continue
+                if data:
+                    for line in data.split(b"\n"):
+                        line = line.strip()
+                        if line.endswith(b"GGA") or b"GGA," in line:
+                            if line.startswith(b"$"):
+                                self.feed_gga(line + b"\r\n")
+                self.maybe_send_gga()
+                try:
                     chunk = self.sock.recv(1024)
                     if chunk:
                         self._forward(chunk)
