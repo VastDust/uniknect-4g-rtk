@@ -4,7 +4,7 @@
   "mount": "RTCM33GRCEJpro",
   "user": "YOUR_ACCOUNT",
   "pass": "YOUR_PASSWORD",
-  "serial": "/dev/ttyUSB0",
+  "serial": "/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0",
   "baud": 115200,
   "gga_interval": 5.0,
   "tls": false
