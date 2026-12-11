@@ -1,5 +1,8 @@
 # rtk_main.py — 板端 NTRIP RTK 主程序（MicroPython）
 #
+# 备选路线：当前主方案为 LC29HDA USB 直连 + 主机侧 NTRIP 客户端（src/ntrip_client.py）。
+# 实测 UART7 未能与 LC29HDA 建立通信，本文件保留板端实现思路备查。
+#
 # 硬件：
 #   LC29HDA TXD → PE7 (UART7 RX)
 #   LC29HDA RXD → PE8 (UART7 TX)

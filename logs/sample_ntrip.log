@@ -1,7 +1,8 @@
-21:07:01 serial open /dev/ttyUSB0 @ 115200
-21:07:01 status fix=- sats=- hdop=- rtcm=0
-21:07:01 connecting 103.143.19.54:8002 mount=RTCM33GRCEJpro
-21:07:01 caster: ICY 200 OK
-21:07:01 connected, streaming RTCM
-21:07:02 FIX_QUALITY None -> 0 (sats=0)
-21:07:02 GGA sent: $GNGGA,130702.000,,,,,0,00,99.99,,M,,M,,*4F
+22:30:18 status fix=- sats=- hdop=- rtcm=0
+22:30:18 connecting 103.143.19.54:8002 mount=RTCM33GRCEJpro
+22:30:19 caster: ICY 200 OK
+22:30:19 connected, streaming RTCM
+22:30:19 FIX_QUALITY None -> 4 (sats=47)
+22:30:29 status fix=4 sats=47 hdop=0.48 rtcm=10437
+22:30:39 status fix=4 sats=47 hdop=0.48 rtcm=20746
+22:30:49 status fix=4 sats=47 hdop=0.47 rtcm=31497

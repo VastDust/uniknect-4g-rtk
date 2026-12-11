@@ -1,5 +1,6 @@
 # gnss_nmea.py — 阶段A：读取 LC29HDA 的 NMEA（UART7: PE8=TX / PE7=RX, 115200 8N1）
 # 运行方式：在 REPL 中执行本文件；Ctrl-C 停止。
+# 备选路线：实测 UART7 未能与 LC29HDA 通信，主方案已改为 USB 直连，本文件保留备查。
 import machine
 import time
 

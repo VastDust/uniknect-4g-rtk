@@ -4,6 +4,8 @@ logs/*.log
 !logs/sample_ntrip.log
 logs/*.csv
 !logs/sample_rtk_evidence.csv
+evidence_video/
+*.mp4
 __pycache__/
 *.pyc
 .DS_Store
